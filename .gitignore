@@ -26,6 +26,13 @@ $RECYCLE.BIN/
 .directory
 .Trash-[0-9]*
 
+# ===== Node / build =====
+node_modules/
+dist/
+coverage/
+*.log
+*.tsbuildinfo
+
 # ===== IDEs & Editors =====
 # JetBrains (IntelliJ IDEA, WebStorm, PyCharm, GoLand, etc.)
 .idea/
