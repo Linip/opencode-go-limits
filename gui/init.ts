@@ -236,14 +236,12 @@ export default plugin.defineWindow((ctx) => {
           },
           [
             ui.icon("warning", { size: HEADER_ICON_SIZE, tone: "warning" }),
-            ui.text("Go", { ...HEADER_TEXT_STYLE, color: "text-weak" }),
             ui.text("—", { ...HEADER_TEXT_STYLE, color: "text-weak" }),
           ],
         )
       }
       return ui.row({ ...base, label: "OpenCode Go: загрузка лимитов", help: "Загрузка лимитов OpenCode Go…" }, [
         ui.icon("refresh", { size: HEADER_ICON_SIZE, color: "text-weak", spin: true }),
-        ui.text("Go", { ...HEADER_TEXT_STYLE, color: "text-weak" }),
         ui.text("…", { ...HEADER_TEXT_STYLE, color: "text-weak" }),
       ])
     }
@@ -261,7 +259,6 @@ export default plugin.defineWindow((ctx) => {
       alert
         ? ui.icon("warning", { size: HEADER_ICON_SIZE, tone: anyLimited ? "danger" : "warning" })
         : ui.icon(TITLEBAR_ICON, { size: HEADER_ICON_SIZE, color: "text-weak" }),
-      ui.text("Go", { ...HEADER_TEXT_STYLE, color: "text-weak" }),
       ui.text(rolling.remainingText, { ...HEADER_TEXT_STYLE, color: toneToken(rolling.tone), tabular: true }),
     ])
   }
