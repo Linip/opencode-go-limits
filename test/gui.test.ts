@@ -152,6 +152,17 @@ describe("GUI formatting", () => {
       resetLocal: "30 дек. 2026 г., 10:59",
     })
     expect(METERS.map((meter) => meter.key)).toEqual(["rolling", "weekly", "monthly"])
+
+    const rolling = describeMeter(
+      "rolling",
+      { status: "ok", percent: 4, resetsAt: "2026-12-27T05:56:00.000Z" },
+      NOW,
+      DEFAULT_THRESHOLDS,
+      () => "27 дек. 2026 г., 08:56",
+    )
+    expect(rolling.percentText).toBe("4%")
+    expect(rolling.remainingText).toBe("96%")
+    expect(rolling.tone).toBe("ok")
   })
 
   test("short draft-strip error labels and source descriptions", () => {

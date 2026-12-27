@@ -240,19 +240,21 @@ export default plugin.defineWindow((ctx) => {
       ])
     }
 
+    const rolling = views[0]!
+    const weekly = views[1]!
     const monthly = views[2]!
     const anyLimited = views.some((item) => item.limited)
     const alert = anyLimited || error !== null
-    const summary = views.map((item) => `${item.shortLabel.toLowerCase()} ${item.percentText}`).join(" · ")
+    const summary = `5ч осталось ${rolling.remainingText} · нед ${weekly.percentText} · мес ${monthly.percentText}`
     const help = `OpenCode Go: ${summary}${error ? " · данные могут быть устаревшими" : ""}`
-    const label = `OpenCode Go: 5ч ${views[0]!.percentText}, неделя ${views[1]!.percentText}, месяц ${monthly.percentText}. Открыть лимиты`
+    const label = `OpenCode Go: осталось ${rolling.remainingText} 5-часового лимита, неделя ${weekly.percentText}, месяц ${monthly.percentText}. Открыть лимиты`
 
     return ui.row({ ...base, label, help }, [
       alert
         ? ui.icon("warning", { size: 14, tone: anyLimited ? "danger" : "warning" })
         : ui.icon(TITLEBAR_ICON, { size: 14, color: "text-weak" }),
       ui.text("Go", { size: 12, weight: "medium", color: "text-weak" }),
-      ui.text(monthly.percentText, { size: 12, weight: "semibold", color: toneToken(monthly.tone), tabular: true }),
+      ui.text(rolling.remainingText, { size: 12, weight: "semibold", color: toneToken(rolling.tone), tabular: true }),
     ])
   }
 
