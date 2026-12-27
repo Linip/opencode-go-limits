@@ -24,6 +24,14 @@ const RPC_ID = "opencode-go-limits"
 const RPC_METHOD = "get"
 const DIALOG_ID = "limits"
 const TITLEBAR_ICON = "opencode-go-limits:go"
+// Matches the session header's context usage trigger: 16 pt glyph, 13/440 metric text at 20 pt.
+const HEADER_ICON_SIZE = 16
+const HEADER_TEXT_STYLE = {
+  size: 13,
+  weight: 440,
+  lineHeight: 20,
+  tracking: -0.04,
+} as const
 
 function errorMessage(caught: unknown): string {
   if (caught && typeof caught === "object" && "message" in caught) {
@@ -207,7 +215,7 @@ export default plugin.defineWindow((ctx) => {
     const base = {
       key: "go-pill",
       align: "center" as const,
-      gap: 6,
+      gap: 8,
       h: 28,
       px: 6,
       radius: 6,
@@ -227,16 +235,16 @@ export default plugin.defineWindow((ctx) => {
             help: error.message,
           },
           [
-            ui.icon("warning", { size: 14, tone: "warning" }),
-            ui.text("Go", { size: 12, weight: "medium", color: "text-weak" }),
-            ui.text("—", { size: 12, weight: "semibold", color: "text-weak" }),
+            ui.icon("warning", { size: HEADER_ICON_SIZE, tone: "warning" }),
+            ui.text("Go", { ...HEADER_TEXT_STYLE, color: "text-weak" }),
+            ui.text("—", { ...HEADER_TEXT_STYLE, color: "text-weak" }),
           ],
         )
       }
       return ui.row({ ...base, label: "OpenCode Go: загрузка лимитов", help: "Загрузка лимитов OpenCode Go…" }, [
-        ui.icon("refresh", { size: 13, color: "text-weak", spin: true }),
-        ui.text("Go", { size: 12, weight: "medium", color: "text-weak" }),
-        ui.text("…", { size: 12, weight: "semibold", color: "text-weak" }),
+        ui.icon("refresh", { size: HEADER_ICON_SIZE, color: "text-weak", spin: true }),
+        ui.text("Go", { ...HEADER_TEXT_STYLE, color: "text-weak" }),
+        ui.text("…", { ...HEADER_TEXT_STYLE, color: "text-weak" }),
       ])
     }
 
@@ -251,10 +259,10 @@ export default plugin.defineWindow((ctx) => {
 
     return ui.row({ ...base, label, help }, [
       alert
-        ? ui.icon("warning", { size: 14, tone: anyLimited ? "danger" : "warning" })
-        : ui.icon(TITLEBAR_ICON, { size: 14, color: "text-weak" }),
-      ui.text("Go", { size: 12, weight: "medium", color: "text-weak" }),
-      ui.text(rolling.remainingText, { size: 12, weight: "semibold", color: toneToken(rolling.tone), tabular: true }),
+        ? ui.icon("warning", { size: HEADER_ICON_SIZE, tone: anyLimited ? "danger" : "warning" })
+        : ui.icon(TITLEBAR_ICON, { size: HEADER_ICON_SIZE, color: "text-weak" }),
+      ui.text("Go", { ...HEADER_TEXT_STYLE, color: "text-weak" }),
+      ui.text(rolling.remainingText, { ...HEADER_TEXT_STYLE, color: toneToken(rolling.tone), tabular: true }),
     ])
   }
 
