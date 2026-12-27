@@ -8,24 +8,20 @@ import {
   compactError,
   describeMeter,
   formatUpdatedAt,
+  meterViewByKey,
   normalizeThresholds,
   progressBar,
+  relativeResetText,
+  sourceDescription,
   type MeterThresholds,
   type MeterTone,
   type MeterView,
 } from "./format"
-import { UsageRpc, type UsageErrorInfo, type UsageSnapshot, type UsageSource } from "./rpc"
-
-const DEFAULT_REFRESH_INTERVAL_MS = 60_000
-const MIN_REFRESH_INTERVAL_MS = 10_000
-const MAX_REFRESH_INTERVAL_MS = 600_000
-const USAGE_SETTLE_DELAY_MS = 1_500
-const CREDENTIAL_SETTLE_DELAY_MS = 300
-const CLOCK_TICK_MS = 30_000
-// The TUI can load slightly before the server part has registered its RPC,
-// so transient startup failures are retried briefly before waiting for the
-// regular refresh interval.
-const STARTUP_RETRY_DELAYS_MS = [500, 1_500, 3_000, 5_000] as const
+import { UsageRpc, type UsageErrorInfo, type UsageSnapshot } from "./rpc"
+import { CREDENTIAL_SETTLE_DELAY_MS, USAGE_SETTLE_DELAY_MS } from "../gui/core/types"
+import { normalizeIntegrationId, normalizeRefreshIntervalMs } from "../gui/core/options"
+import { createRefreshController } from "../gui/core/refresh"
+import { parseSnapshot } from "../gui/core/snapshot"
 
 interface UiOptions {
   readonly refreshIntervalMs: number
@@ -52,16 +48,12 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 function normalizeUiOptions(input: unknown): UiOptions {
   const raw = isRecord(input) ? input : {}
-  const refreshIntervalMs =
-    typeof raw.refreshIntervalMs === "number" && Number.isFinite(raw.refreshIntervalMs)
-      ? Math.min(MAX_REFRESH_INTERVAL_MS, Math.max(MIN_REFRESH_INTERVAL_MS, Math.round(raw.refreshIntervalMs)))
-      : DEFAULT_REFRESH_INTERVAL_MS
   return {
-    refreshIntervalMs,
+    refreshIntervalMs: normalizeRefreshIntervalMs(raw.refreshIntervalMs),
     showSidebar: raw.showSidebar !== false,
     showHomeFooter: raw.showHomeFooter !== false,
     thresholds: normalizeThresholds(raw),
-    integrationId: typeof raw.integrationId === "string" && raw.integrationId.trim() ? raw.integrationId.trim() : "opencode-go",
+    integrationId: normalizeIntegrationId(raw.integrationId),
   }
 }
 
@@ -93,17 +85,6 @@ function errorInfo(error: unknown): UsageErrorInfo {
   return { code: "internal", message: "Не удалось получить лимиты OpenCode Go." }
 }
 
-function isTransientStartupError(code: string): boolean {
-  return (
-    code === "network_error" ||
-    code === "timeout" ||
-    code === "http_error" ||
-    code === "invalid_response" ||
-    code === "internal" ||
-    code.startsWith("rpc.")
-  )
-}
-
 function useMeterViews(state: LimitsState, thresholds: MeterThresholds) {
   return createMemo<MeterView[]>(() => {
     const snapshot = state.snapshot()
@@ -129,7 +110,7 @@ function SidebarRow(props: { readonly view: MeterView }) {
 function SidebarWidget(props: { readonly state: LimitsState; readonly thresholds: MeterThresholds }) {
   const context = usePlugin()
   const views = useMeterViews(props.state, props.thresholds)
-  const monthly = createMemo(() => views()[2])
+  const monthly = createMemo(() => meterViewByKey(views(), "monthly"))
 
   return (
     <box flexDirection="column" width="100%" marginTop={1}>
@@ -207,16 +188,6 @@ function HomeFooter(props: { readonly state: LimitsState; readonly thresholds: M
   )
 }
 
-function sourceDescription(source: UsageSource): string {
-  return source.kind === "env" ? `переменная окружения ${source.label}` : `подключение «${source.label}»`
-}
-
-function resetRelative(countdownVerbose: string): string {
-  if (countdownVerbose === "—") return ""
-  if (countdownVerbose === "меньше минуты") return " · вот-вот"
-  return ` · через ${countdownVerbose}`
-}
-
 function DialogMeter(props: { readonly view: MeterView }) {
   const context = usePlugin()
   const color = () => toneColor(context.theme, props.view.tone)
@@ -244,7 +215,7 @@ function DialogMeter(props: { readonly view: MeterView }) {
         </text>
       </box>
       <text fg={context.theme.text.muted}>
-        {`Сброс: ${props.view.resetLocal}${resetRelative(props.view.countdownVerbose)}`}
+        {`Сброс: ${props.view.resetLocal}${relativeResetText(props.view.msLeft)}`}
       </text>
     </box>
   )
@@ -326,7 +297,6 @@ export default Plugin.define({
   setup(context) {
     const options = normalizeUiOptions(context.options)
     const rpc = context.client.rpc(UsageRpc)
-    const controller = new AbortController()
 
     const [snapshot, setSnapshot] = createSignal<UsageSnapshot | null>(null)
     const [error, setError] = createSignal<UsageErrorInfo | null>(null)
@@ -336,84 +306,39 @@ export default Plugin.define({
 
     const state: LimitsState = { snapshot, error, loading, refreshing, now }
 
-    let disposed = false
-    let inFlight: Promise<void> | undefined
-    let inFlightFresh = false
-    let debounceTimer: ReturnType<typeof setTimeout> | undefined
-    let startupRetries = 0
-
-    async function fetchOnce(fresh: boolean): Promise<void> {
-      let retryScheduled = false
-      try {
-        const result = (await rpc.get({ fresh }, { signal: controller.signal })) as UsageSnapshot
-        if (disposed || controller.signal.aborted) return
-        if (debounceTimer) {
-          clearTimeout(debounceTimer)
-          debounceTimer = undefined
+    const controller = createRefreshController({
+      request: async (fresh, signal) => {
+        const raw = await rpc.get({ fresh }, { signal })
+        const parsed = parseSnapshot(raw)
+        if (!parsed) {
+          return {
+            error: {
+              code: "invalid_response",
+              message:
+                "OpenCode вернул неожиданный ответ RPC. Убедитесь, что серверная часть плагина opencode-go-limits загружена и обновлена.",
+            },
+          }
         }
-        startupRetries = 0
-        setSnapshot(result)
-        setError(null)
-      } catch (caught) {
-        if (disposed || controller.signal.aborted) return
-        const info = errorInfo(caught)
-        if (info.code === "aborted") return
-        if (!snapshot() && startupRetries < STARTUP_RETRY_DELAYS_MS.length && isTransientStartupError(info.code)) {
-          // Stay in the loading state while the startup handshake settles.
-          const delay = STARTUP_RETRY_DELAYS_MS[startupRetries]!
-          startupRetries += 1
-          retryScheduled = true
-          setError(null)
-          scheduleRefresh(delay)
-        } else {
-          setError(info)
-        }
-      } finally {
-        if (!disposed) {
-          if (!retryScheduled) setLoading(false)
-          setRefreshing(false)
-        }
-      }
-    }
-
-    async function refresh(fresh = false): Promise<void> {
-      if (disposed) return
-      while (inFlight) {
-        if (!fresh || inFlightFresh) return inFlight
-        await inFlight
-        if (disposed) return
-      }
-
-      setRefreshing(true)
-      inFlightFresh = fresh
-      let current: Promise<void>
-      current = fetchOnce(fresh).finally(() => {
-        if (inFlight === current) {
-          inFlight = undefined
-          inFlightFresh = false
-        }
-      })
-      inFlight = current
-      return current
-    }
-
-    function scheduleRefresh(delayMs: number) {
-      if (disposed) return
-      if (debounceTimer) clearTimeout(debounceTimer)
-      debounceTimer = setTimeout(() => {
-        debounceTimer = undefined
-        void refresh(true)
-      }, delayMs)
-    }
+        return { snapshot: parsed }
+      },
+      mapError: errorInfo,
+      refreshIntervalMs: options.refreshIntervalMs,
+      onChange(next) {
+        setSnapshot(next.snapshot)
+        setError(next.error)
+        setLoading(next.loading)
+        setRefreshing(next.refreshing)
+      },
+      onClock() {
+        setNow(Date.now())
+      },
+    })
 
     function openDialog() {
-      if (debounceTimer) {
-        clearTimeout(debounceTimer)
-        debounceTimer = undefined
-      }
+      controller.clearScheduled()
       context.ui.dialog.show(() => <LimitsDialog state={state} thresholds={options.thresholds} />)
       context.ui.dialog.set({ size: "large", centered: true })
-      void refresh(true)
+      void controller.refresh(true)
     }
 
     const disposeSidebar = options.showSidebar
@@ -451,7 +376,7 @@ export default Plugin.define({
     for (const event of ["session.execution.succeeded", "session.execution.failed", "session.execution.interrupted"] as const) {
       disposeEvents.push(
         context.data.on(event, () => {
-          scheduleRefresh(USAGE_SETTLE_DELAY_MS)
+          controller.scheduleRefresh(USAGE_SETTLE_DELAY_MS)
         }),
       )
     }
@@ -459,27 +384,16 @@ export default Plugin.define({
       disposeEvents.push(
         context.data.on(event, (payload) => {
           if (payload.data.integrationID === options.integrationId) {
-            scheduleRefresh(CREDENTIAL_SETTLE_DELAY_MS)
+            controller.scheduleRefresh(CREDENTIAL_SETTLE_DELAY_MS)
           }
         }),
       )
     }
 
-    const timer = setInterval(() => {
-      void refresh(true)
-    }, options.refreshIntervalMs)
-    const clock = setInterval(() => {
-      if (!disposed) setNow(Date.now())
-    }, CLOCK_TICK_MS)
-
-    void refresh(false)
+    void controller.refresh(false)
 
     return () => {
-      disposed = true
-      controller.abort()
-      clearInterval(timer)
-      clearInterval(clock)
-      if (debounceTimer) clearTimeout(debounceTimer)
+      controller.dispose()
       for (const dispose of disposeEvents) dispose()
       disposeSidebar?.()
       disposeHomeFooter?.()

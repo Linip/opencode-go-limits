@@ -1,4 +1,14 @@
 import { Rpc } from "@opencode/plugin/rpc"
+import { USAGE_ERROR_CODES } from "../gui/core/types"
+
+export type {
+  Meter,
+  MeterKey,
+  UsageErrorInfo,
+  UsageMeters,
+  UsageSnapshot,
+  UsageSource,
+} from "../gui/core/types"
 
 const meterSchema = {
   type: "object",
@@ -57,7 +67,7 @@ export const UsageRpc = Rpc.define({
         unavailable: {
           type: "object",
           properties: {
-            code: { type: "string" },
+            code: { type: "string", enum: [...USAGE_ERROR_CODES] },
           },
           required: ["code"],
           additionalProperties: false,
@@ -67,41 +77,3 @@ export const UsageRpc = Rpc.define({
   },
   events: {},
 } as const)
-
-export type MeterKey = "rolling" | "weekly" | "monthly"
-
-export interface Meter {
-  status: string
-  percent: number
-  resetsAt: string
-}
-
-export interface UsageMeters {
-  rolling: Meter
-  weekly: Meter
-  monthly: Meter
-}
-
-export interface UsageSource {
-  kind: "connection" | "env"
-  label: string
-}
-
-export interface UsageSnapshot {
-  usage: UsageMeters
-  fetchedAt: number
-  source: UsageSource
-}
-
-export interface UsageErrorInfo {
-  code: string
-  message: string
-}
-
-export type UsageRpcError = {
-  type: string
-  message: string
-  data?: {
-    code?: string
-  }
-}

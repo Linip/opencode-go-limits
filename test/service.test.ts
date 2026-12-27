@@ -61,14 +61,14 @@ describe("parseUsageResponse", () => {
     const parsed = parseUsageResponse({
       usage: {
         rolling: { percent: 120, resetsAt: "2026-11-21T15:00:00.000Z" },
-        weekly: { status: "ok", percent: -5, resetsAt: "2026-11-23T00:00:00.000Z", extra: true },
-        monthly: { status: "ok", percent: 12.5, resetsAt: "2026-12-01T00:00:00.000Z" },
+        weekly: { status: " ok ", percent: -5, resetsAt: "2026-11-23T00:00:00.000Z", extra: true },
+        monthly: { status: "   ", percent: 12.5, resetsAt: "2026-12-01T00:00:00.000Z" },
       },
       extra: "ignored",
     })
     expect(parsed.rolling).toEqual({ status: "ok", percent: 100, resetsAt: "2026-11-21T15:00:00.000Z" })
-    expect(parsed.weekly.percent).toBe(0)
-    expect(parsed.monthly.percent).toBe(12.5)
+    expect(parsed.weekly).toEqual({ status: "ok", percent: 0, resetsAt: "2026-11-23T00:00:00.000Z" })
+    expect(parsed.monthly).toEqual({ status: "ok", percent: 12.5, resetsAt: "2026-12-01T00:00:00.000Z" })
   })
 
   test("rejects malformed responses", async () => {
@@ -135,7 +135,38 @@ describe("createUsageService", () => {
     expect(calls).toBe(4)
   })
 
-  test("deduplicates concurrent requests and resolves the credential on each real fetch", async () => {
+  test("deduplicates concurrent non-fresh requests", async () => {
+    let resolveCredentialCalls = 0
+    let fetchCalls = 0
+    let release: (() => void) | undefined
+    const gate = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    const service = createUsageService(
+      baseOptions({
+        now: () => 1_000,
+        resolveCredential: async () => {
+          resolveCredentialCalls += 1
+          return CREDENTIAL
+        },
+        fetch: async () => {
+          fetchCalls += 1
+          await gate
+          return jsonResponse(USAGE_PAYLOAD)
+        },
+      }),
+    )
+
+    const first = service.get()
+    const second = service.get()
+    release?.()
+    const [a, b] = await Promise.all([first, second])
+    expect(a).toBe(b)
+    expect(resolveCredentialCalls).toBe(1)
+    expect(fetchCalls).toBe(1)
+  })
+
+  test("a fresh call waits for an in-flight non-fresh request and picks up a rotated key", async () => {
     let resolveCredentialCalls = 0
     let fetchCalls = 0
     let release: (() => void) | undefined
@@ -151,9 +182,9 @@ describe("createUsageService", () => {
             ? CREDENTIAL
             : { key: "rotated-key", source: { kind: "env", label: "OPENCODE_API_KEY" } }
         },
-        fetch: async (_url, init) => {
+        fetch: async () => {
           fetchCalls += 1
-          await gate
+          if (fetchCalls === 1) await gate
           return jsonResponse(USAGE_PAYLOAD)
         },
       }),
@@ -163,15 +194,38 @@ describe("createUsageService", () => {
     const second = service.get({ fresh: true })
     release?.()
     const [a, b] = await Promise.all([first, second])
-    expect(a).toBe(b)
-    expect(resolveCredentialCalls).toBe(1)
-    expect(fetchCalls).toBe(1)
-
-    // A fresh call after the in-flight request picks up a rotated key.
-    const third = await service.get({ fresh: true })
-    expect(third.source).toEqual({ kind: "env", label: "OPENCODE_API_KEY" })
+    expect(a.source).toEqual(CREDENTIAL.source)
+    expect(b.source).toEqual({ kind: "env", label: "OPENCODE_API_KEY" })
     expect(resolveCredentialCalls).toBe(2)
     expect(fetchCalls).toBe(2)
+  })
+
+  test("cancelling one waiter does not abort a shared request for another waiter", async () => {
+    let release: (() => void) | undefined
+    const gate = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    let fetchCalls = 0
+    const service = createUsageService(
+      baseOptions({
+        fetch: async () => {
+          fetchCalls += 1
+          await gate
+          return jsonResponse(USAGE_PAYLOAD)
+        },
+      }),
+    )
+
+    const controller = new AbortController()
+    const cancelled = service.get({}, controller.signal)
+    const shared = service.get()
+    controller.abort()
+    expect((await usageError(cancelled)).code).toBe("aborted")
+
+    release?.()
+    const snapshot = await shared
+    expect(snapshot.usage.monthly.percent).toBe(50)
+    expect(fetchCalls).toBe(1)
   })
 
   test("does not cache failed responses", async () => {
@@ -402,6 +456,9 @@ describe("normalizeServerOptions", () => {
       timeoutMs: 1_000,
       cacheTtlMs: 101,
     })
+    expect(normalizeServerOptions({ baseUrl: "https://example.test/go/?debug=1#frag" }).baseUrl).toBe(
+      "https://example.test/go",
+    )
   })
 
   test("falls back on invalid values", () => {

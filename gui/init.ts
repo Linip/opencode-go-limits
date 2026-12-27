@@ -1,19 +1,19 @@
 import plugin from "@opencode/plugin"
 import ui from "@opencode/ui"
+import { createRefreshController } from "./core/refresh"
 import {
-  CLOCK_TICK_MS,
   CREDENTIAL_SETTLE_DELAY_MS,
   METERS,
-  STARTUP_RETRY_DELAYS_MS,
   USAGE_SETTLE_DELAY_MS,
   compactError,
   describeMeter,
+  draftResetLabel,
   formatUpdatedAt,
   isGoProvider,
-  isTransientStartupError,
+  meterViewByKey,
   normalizeGuiOptions,
   progressTone,
-  resetRelative,
+  relativeResetText,
   sourceDescription,
   toneToken,
 } from "./format"
@@ -58,18 +58,7 @@ export default plugin.defineWindow((ctx) => {
   let refreshing = false
 
   let disposed = false
-  let inFlight: Promise<void> | null = null
-  let inFlightFresh = false
-  let startupRetries = 0
-  let debounceTimer: number | null = null
   let publishedGoUsageKey = ""
-
-  function clearDebounce(): void {
-    if (debounceTimer !== null) {
-      clearTimeout(debounceTimer)
-      debounceTimer = null
-    }
-  }
 
   function meterViews(now: number, thresholds: MeterThresholds = options.thresholds): MeterView[] {
     if (!snapshot) return []
@@ -126,82 +115,31 @@ export default plugin.defineWindow((ctx) => {
     return { snapshot: parsed }
   }
 
-  async function fetchOnce(fresh: boolean): Promise<void> {
-    let retryScheduled = false
-    try {
+  const controller = createRefreshController({
+    request: async (fresh) => {
       const result = await requestSnapshot(fresh)
-      if (disposed) return
-      if (result.snapshot) {
-        clearDebounce()
-        startupRetries = 0
-        snapshot = result.snapshot
-        error = null
-        publishGoUsage()
-      } else {
-        const info = result.error ?? { code: "internal", message: "Не удалось получить лимиты OpenCode Go." }
-        if (info.code === "aborted") return
-        if (snapshot === null && startupRetries < STARTUP_RETRY_DELAYS_MS.length && isTransientStartupError(info.code)) {
-          // The GUI half can load before the server RPC is registered or the
-          // server is connected; stay in the loading state and retry shortly.
-          const delay = STARTUP_RETRY_DELAYS_MS[startupRetries]!
-          startupRetries += 1
-          retryScheduled = true
-          error = null
-          loading = true
-          scheduleRefresh(delay)
-        } else {
-          error = info
-          if (snapshot === null) publishGoUsage()
-        }
-      }
-    } catch (caught) {
-      if (!disposed) {
-        error = { code: "internal", message: `Внутренняя ошибка плагина: ${errorMessage(caught)}` }
-        if (snapshot === null) publishGoUsage()
-      }
-    } finally {
-      if (!disposed) {
-        if (!retryScheduled) loading = false
-        refreshing = false
-        changed.Fire()
-      }
-    }
-  }
-
-  async function refresh(fresh = false): Promise<void> {
-    if (disposed) return
-    while (inFlight) {
-      if (!fresh || inFlightFresh) return inFlight
-      await inFlight
-      if (disposed) return
-    }
-    refreshing = true
-    inFlightFresh = fresh
-    changed.Fire()
-    let current: Promise<void>
-    current = fetchOnce(fresh).finally(() => {
-      if (inFlight === current) {
-        inFlight = null
-        inFlightFresh = false
-      }
-    })
-    inFlight = current
-    return current
-  }
-
-  function scheduleRefresh(delayMs: number): void {
-    if (disposed) return
-    clearDebounce()
-    debounceTimer = setTimeout(() => {
-      debounceTimer = null
-      void refresh(true)
-    }, delayMs)
-  }
+      if (result.snapshot) return { snapshot: result.snapshot }
+      return { error: result.error ?? { code: "internal", message: "Не удалось получить лимиты OpenCode Go." } }
+    },
+    mapError: (caught) => ({ code: "internal", message: `Внутренняя ошибка плагина: ${errorMessage(caught)}` }),
+    refreshIntervalMs: options.refreshIntervalMs,
+    onChange(next) {
+      snapshot = next.snapshot
+      error = next.error
+      loading = next.loading
+      refreshing = next.refreshing
+      publishGoUsage()
+      changed.Fire()
+    },
+    onClock() {
+      clock.Fire()
+    },
+  })
 
   function openLimits(): void {
-    clearDebounce()
+    controller.clearScheduled()
     Dialog.Open(DIALOG_ID, { openedAt: Date.now() })
-    void refresh(true)
+    void controller.refresh(true)
   }
 
   // ---- Session header pill -------------------------------------------------
@@ -246,9 +184,9 @@ export default plugin.defineWindow((ctx) => {
       ])
     }
 
-    const rolling = views[0]!
-    const weekly = views[1]!
-    const monthly = views[2]!
+    const rolling = meterViewByKey(views, "rolling")!
+    const weekly = meterViewByKey(views, "weekly")!
+    const monthly = meterViewByKey(views, "monthly")!
     const anyLimited = views.some((item) => item.limited)
     const alert = anyLimited || error !== null
     const summary = `5ч осталось ${rolling.remainingText} · нед ${weekly.percentText} · мес ${monthly.percentText}`
@@ -271,13 +209,6 @@ export default plugin.defineWindow((ctx) => {
   }
 
   // ---- New-session draft strip ---------------------------------------------
-
-  function draftResetLabel(item: MeterView): string {
-    if (item.countdownCompact === "сейчас") return "сброс вот-вот"
-    if (item.countdownCompact === "<1м") return "сброс <1м"
-    if (item.countdownCompact === "—") return "сброс —"
-    return `сброс через ${item.countdownCompact}`
-  }
 
   function draftMeter(item: MeterView): UiNode {
     return ui.col({ key: `go-draft-${item.key}`, grow: 1, shrink: true, minW: 150, gap: 4 }, [
@@ -312,7 +243,7 @@ export default plugin.defineWindow((ctx) => {
           weight: item.limited ? "medium" : "regular",
           noWrap: true,
         }),
-        ui.text(draftResetLabel(item), {
+        ui.text(draftResetLabel(item.msLeft), {
           size: 11,
           color: "text-weaker",
           tabular: true,
@@ -383,9 +314,12 @@ export default plugin.defineWindow((ctx) => {
             ),
           ]
 
+    const rolling = meterViewByKey(views, "rolling")
+    const weekly = meterViewByKey(views, "weekly")
+    const monthly = meterViewByKey(views, "monthly")
     const label =
-      views.length > 0
-        ? `OpenCode Go: 5ч ${views[0]!.percentText}, неделя ${views[1]!.percentText}, месяц ${views[2]!.percentText}. Открыть лимиты`
+      rolling && weekly && monthly
+        ? `OpenCode Go: 5ч ${rolling.percentText}, неделя ${weekly.percentText}, месяц ${monthly.percentText}. Открыть лимиты`
         : "OpenCode Go: открыть лимиты"
 
     return ui.frame(
@@ -441,7 +375,7 @@ export default plugin.defineWindow((ctx) => {
           color: view.limited ? toneToken(view.tone) : "text-weak",
           weight: view.limited ? "medium" : "regular",
         }),
-        ui.text(`Сброс: ${view.resetLocal}${resetRelative(view.countdownVerbose)}`, {
+        ui.text(`Сброс: ${view.resetLocal}${relativeResetText(view.msLeft)}`, {
           size: 12,
           color: "text-weaker",
           tabular: true,
@@ -453,7 +387,7 @@ export default plugin.defineWindow((ctx) => {
 
   function buildDialog(view: View, now: number): UiNode {
     const views = meterViews(now)
-    const monthly = views[2]
+    const monthly = meterViewByKey(views, "monthly")
     const limitedLabels = views.filter((item) => item.limited).map((item) => item.label.toLowerCase())
 
     const metaText = refreshing
@@ -478,7 +412,7 @@ export default plugin.defineWindow((ctx) => {
           variant: "outline",
           loading: refreshing,
           onPress: view.Handler(() => {
-            void refresh(true)
+            void controller.refresh(true)
           }),
         }),
       ]),
@@ -585,12 +519,12 @@ export default plugin.defineWindow((ctx) => {
   })
 
   Server.OnEvent("session.execution.").Connect(() => {
-    scheduleRefresh(USAGE_SETTLE_DELAY_MS)
+    controller.scheduleRefresh(USAGE_SETTLE_DELAY_MS)
   })
   Server.OnEvent("credential.").Connect((event) => {
     const data = event?.data as { integrationID?: unknown } | undefined
     if (data && data.integrationID === options.integrationId) {
-      scheduleRefresh(CREDENTIAL_SETTLE_DELAY_MS)
+      controller.scheduleRefresh(CREDENTIAL_SETTLE_DELAY_MS)
     }
   })
   let activeServerKey = ""
@@ -606,26 +540,17 @@ export default plugin.defineWindow((ctx) => {
     const next = currentServerKey()
     if (next === activeServerKey) return
     activeServerKey = next
-    scheduleRefresh(CREDENTIAL_SETTLE_DELAY_MS)
+    controller.scheduleRefresh(CREDENTIAL_SETTLE_DELAY_MS)
   }
   Servers.Changed.Connect(refreshOnServerChange)
   Server.Connected.Connect((connected) => {
     refreshOnServerChange()
-    if (connected && !disposed && !loading) void refresh(true)
+    if (connected && !disposed && !loading) void controller.refresh(true)
   })
-
-  const refreshTimer = setInterval(() => {
-    void refresh(true)
-  }, options.refreshIntervalMs)
-  const clockTimer = setInterval(() => {
-    if (!disposed) clock.Fire()
-  }, CLOCK_TICK_MS)
 
   ctx.Disposing.Connect(() => {
     disposed = true
-    clearInterval(refreshTimer)
-    clearInterval(clockTimer)
-    clearDebounce()
+    controller.dispose()
     if (options.showModelPicker && publishedGoUsageKey !== "") {
       publishedGoUsageKey = ""
       try {
@@ -636,5 +561,5 @@ export default plugin.defineWindow((ctx) => {
     }
   })
 
-  void refresh(false)
+  void controller.refresh(false)
 })

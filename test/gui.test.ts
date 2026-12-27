@@ -4,6 +4,7 @@ import {
   METERS,
   compactError,
   describeMeter,
+  draftResetLabel,
   formatCountdownCompact,
   formatCountdownVerbose,
   formatResetLocal,
@@ -13,7 +14,7 @@ import {
   normalizeGuiOptions,
   normalizeThresholds,
   progressTone,
-  resetRelative,
+  relativeResetText,
   sourceDescription,
   toneToken,
 } from "../gui/format"
@@ -72,6 +73,8 @@ describe("GUI options", () => {
     })
     expect(normalizeGuiOptions({ showTitlebar: false }).showSessionHeader).toBe(false)
     expect(normalizeGuiOptions({ showTitlebar: null }).showSessionHeader).toBe(true)
+    expect(normalizeGuiOptions({ showSessionHeader: true, showTitlebar: false }).showSessionHeader).toBe(true)
+    expect(normalizeGuiOptions({ showSessionHeader: false, showTitlebar: true }).showSessionHeader).toBe(false)
     expect(normalizeGuiOptions({ showModelPicker: true }).showModelPicker).toBe(true)
     expect(normalizeGuiOptions({ warningAt: "x", dangerAt: Number.NaN }).thresholds).toEqual(DEFAULT_THRESHOLDS)
     expect(normalizeGuiOptions({ warningAt: 80, dangerAt: 60 }).thresholds).toEqual({ warningAt: 80, dangerAt: 80 })
@@ -102,9 +105,12 @@ describe("GUI formatting", () => {
     expect(formatCountdownVerbose(30_000)).toBe("меньше минуты")
     expect(formatCountdownVerbose(Number.NaN)).toBe("—")
 
-    expect(resetRelative("2 ч 56 мин")).toBe(" · через 2 ч 56 мин")
-    expect(resetRelative("меньше минуты")).toBe(" · вот-вот")
-    expect(resetRelative("—")).toBe("")
+    expect(relativeResetText(2 * 3600_000 + 56 * 60_000)).toBe(" · через 2 ч 56 мин")
+    expect(relativeResetText(30_000)).toBe(" · вот-вот")
+    expect(relativeResetText(Number.NaN)).toBe("")
+    expect(draftResetLabel(2 * 3600_000 + 56 * 60_000)).toBe("сброс через 2ч 56м")
+    expect(draftResetLabel(-1)).toBe("сброс вот-вот")
+    expect(draftResetLabel(Number.NaN)).toBe("сброс —")
   })
 
   test("tones map to semantic tokens and progress tones", () => {
@@ -149,6 +155,7 @@ describe("GUI formatting", () => {
       limited: true,
       countdownCompact: "3д 4ч",
       countdownVerbose: "3 д 4 ч 59 мин",
+      msLeft: 3 * 86400_000 + 4 * 3600_000 + 59 * 60_000,
       resetLocal: "30 дек. 2026 г., 10:59",
     })
     expect(METERS.map((meter) => meter.key)).toEqual(["rolling", "weekly", "monthly"])
@@ -294,5 +301,23 @@ describe("GUI RPC parsing", () => {
       text: JSON.stringify({ error: { message: "boom", data: { code: "timeout" } } }),
     })
     expect(inText).toEqual({ code: "timeout", message: "boom" })
+  })
+
+  test("parseRpcFailure hides HTML error pages and strips control characters", () => {
+    const html = parseRpcFailure({
+      status: 502,
+      json: undefined,
+      text: "<html><body>bad gateway</body></html>",
+    })
+    expect(html.code).toBe("http_error")
+    expect(html.message).toContain("HTTP 502")
+    expect(html.message).not.toContain("<html>")
+
+    const controls = parseRpcFailure({
+      status: 400,
+      json: { error: { message: "\u001b[31mboom\u001b[0m", data: { code: "timeout" } } },
+      text: "",
+    })
+    expect(controls).toEqual({ code: "timeout", message: "boom" })
   })
 })

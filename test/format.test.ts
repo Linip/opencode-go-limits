@@ -5,6 +5,7 @@ import {
   barSegments,
   compactError,
   describeMeter,
+  draftResetLabel,
   formatCountdownCompact,
   formatCountdownVerbose,
   formatResetLocal,
@@ -13,6 +14,7 @@ import {
   msUntil,
   normalizeThresholds,
   progressBar,
+  relativeResetText,
   usedPercent,
 } from "../src/format"
 
@@ -98,6 +100,20 @@ describe("countdown formatting", () => {
   })
 })
 
+describe("relative reset helpers", () => {
+  test("derive dialog and draft labels from raw milliseconds", () => {
+    expect(relativeResetText(Number.NaN)).toBe("")
+    expect(relativeResetText(-1)).toBe(" · вот-вот")
+    expect(relativeResetText(30_000)).toBe(" · вот-вот")
+    expect(relativeResetText(2 * 3600_000 + 14 * 60_000)).toBe(" · через 2 ч 14 мин")
+
+    expect(draftResetLabel(Number.NaN)).toBe("сброс —")
+    expect(draftResetLabel(-1)).toBe("сброс вот-вот")
+    expect(draftResetLabel(30_000)).toBe("сброс <1м")
+    expect(draftResetLabel(2 * 3600_000 + 56 * 60_000)).toBe("сброс через 2ч 56м")
+  })
+})
+
 describe("local date formatting", () => {
   test("formats reset time in Russian", () => {
     expect(formatResetLocal("2026-12-27T03:36:59.000Z", { timeZone: "UTC" })).toBe("27 дек. 2026 г., 03:36")
@@ -133,6 +149,7 @@ describe("describeMeter", () => {
       limited: false,
       countdownCompact: "21ч 0м",
       countdownVerbose: "21 ч 0 мин",
+      msLeft: 21 * 3600_000,
       resetLocal: "28 дек. 2026 г., 00:00",
     })
   })
@@ -154,6 +171,10 @@ describe("describeMeter", () => {
 
     const small = describeMeter("rolling", { status: "ok", percent: 3, resetsAt: "2026-12-27T08:00:00.000Z" }, NOW)
     expect(small.percentColumn).toBe("  3%")
+
+    const full = describeMeter("monthly", { status: "ok", percent: 100, resetsAt: "2027-01-16T11:21:16.000Z" }, NOW)
+    expect(full.limited).toBe(true)
+    expect(full.tone).toBe("danger")
   })
 
   test("exposes the three meters in display order", () => {

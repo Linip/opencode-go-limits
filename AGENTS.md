@@ -4,17 +4,19 @@
 
 Single-package OpenCode 2 plugin, TypeScript exported directly (no build step):
 
-- `.` (`src/index.ts`): server half; resolves the OpenCode Go key and registers RPC `opencode-go-limits.get`.
+- `.` (`src/index.ts`): server half; registers RPC `opencode-go-limits.get`; resolves the key in `src/credential.ts`.
 - `./tui` (`src/tui.tsx`): TUI sidebar, dialog, `/go-limits`, home footer.
 - `./rpc` (`src/rpc.ts`): shared RPC schema and types.
 - `./gui-experimental` (`gui/plugin.toml`): OpenCode Desktop GUI (`gui/init.ts`), contract `1.22`, capability `server-rpc` only.
+- `gui/core/`: pure runtime-agnostic modules shared by server, TUI and GUI (types/contract, meter formatting and options, payload/snapshot parsing, refresh controller).
 
 ## Invariants
 
-- The API key stays server-side: resolve it via `ctx.integration.connection` or `OPENCODE_API_KEY` in `src/index.ts`; never expose it in RPC output, TUI/GUI state, or logs.
+- The API key stays server-side: resolve it via `ctx.integration.connection` or `OPENCODE_API_KEY` in `src/credential.ts`; never expose it in RPC output, TUI/GUI state, or logs.
 - UI strings and README are Russian; tests assert exact Russian messages.
 - Keep GUI capabilities minimal. Desktop talks to the plugin only through `Server.RpcAsync`; do not add `network`, `secrets`, or filesystem capabilities.
-- Options are normalized per half: server in `src/service.ts`, TUI in `src/tui.tsx`, GUI in `gui/format.ts`. Keep affected halves and README in sync.
+- Keep `gui/core/` free of Solid, host (`@opencode/*`) imports, Node/Bun-only globals and Intl: the Desktop GUI loads this folder as part of `gui/`, while the server/TUI import the same files.
+- Options are normalized with shared helpers from `gui/core/options.ts`, wrapped per half: server in `src/service.ts`, TUI in `src/tui.tsx`, GUI in `gui/format.ts`. Keep affected halves and README in sync.
 - There is no bundler or emit step; `tsc` is typecheck-only.
 
 ## Verification
