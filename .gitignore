@@ -1,0 +1,84 @@
+# ===== OS =====
+# macOS
+.DS_Store
+.AppleDouble
+.LSOverride
+._*
+.Spotlight-V100
+.Trashes
+.fseventsd
+.TemporaryItems
+
+# Windows
+Thumbs.db
+Thumbs.db:encryptable
+ehthumbs.db
+ehthumbs_vista.db
+Desktop.ini
+$RECYCLE.BIN/
+*.stackdump
+*.lnk
+
+# Linux
+*~
+.Trash-*
+.fuse_hidden*
+.directory
+.Trash-[0-9]*
+
+# ===== IDEs & Editors =====
+# JetBrains (IntelliJ IDEA, WebStorm, PyCharm, GoLand, etc.)
+.idea/
+*.iml
+*.iws
+*.ipr
+out/
+
+# Visual Studio Code
+.vscode/
+
+# Visual Studio
+.vs/
+*.suo
+*.user
+*.userosscache
+*.sln.docstates
+*.userprefs
+*.sln.iml
+
+# Eclipse
+.eclipse/
+.settings/
+.project
+.classpath
+*.launch
+
+# NetBeans
+nbproject/
+nb-configuration.xml
+
+# Sublime Text
+*.sublime-project
+*.sublime-workspace
+
+# Vim / Neovim
+*.swp
+*.swo
+*.swn
+.*.sw?
+.netrwhist
+.ropeproject/
+
+# Emacs
+*~
+\#*\#
+.\#*
+
+# Zed
+.zed/
+
+# Fleet
+.fleet/
+
+# Cursor
+.cursor/
