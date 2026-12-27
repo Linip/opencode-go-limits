@@ -55,7 +55,8 @@ export function createRefreshController(options: RefreshControllerOptions): Refr
   let state: RefreshState = { snapshot: null, error: null, loading: true, refreshing: false }
   let disposed = false
   let inFlight: Promise<void> | undefined
-  let inFlightFresh = false
+  let queuedFresh: Promise<void> | undefined
+  let resolveQueuedFresh: (() => void) | undefined
   let startupRetries = 0
   let scheduledTimer: ReturnType<typeof setTimeout> | undefined
   let refreshTimer: ReturnType<typeof setInterval> | undefined
@@ -105,30 +106,41 @@ export function createRefreshController(options: RefreshControllerOptions): Refr
     }
   }
 
-  async function refresh(fresh = false): Promise<void> {
-    if (disposed) return
-    while (inFlight) {
-      if (!fresh || inFlightFresh) return inFlight
-      try {
-        await inFlight
-      } catch {
-        // fetchOnce converts every failure into state; keep waiting for a fresh pass.
-      }
-      if (disposed) return
-    }
-
+  function launch(fresh: boolean): Promise<void> {
     state = { ...state, refreshing: true }
-    inFlightFresh = fresh
     notify()
     let current: Promise<void>
     current = fetchOnce(fresh).finally(() => {
-      if (inFlight === current) {
-        inFlight = undefined
-        inFlightFresh = false
+      if (inFlight !== current) return
+      inFlight = undefined
+      const resolve = resolveQueuedFresh
+      resolveQueuedFresh = undefined
+      queuedFresh = undefined
+      if (!resolve) return
+      if (disposed) {
+        resolve()
+        return
       }
+      const next = launch(true)
+      void next.then(resolve, resolve)
     })
     inFlight = current
     return current
+  }
+
+  async function refresh(fresh = false): Promise<void> {
+    if (disposed) return
+    if (inFlight) {
+      if (!fresh) return inFlight
+      if (!queuedFresh) {
+        queuedFresh = new Promise<void>((resolve) => {
+          resolveQueuedFresh = resolve
+        })
+      }
+      return queuedFresh
+    }
+
+    await launch(fresh)
   }
 
   function scheduleRefresh(delayMs: number): void {

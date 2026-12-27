@@ -16,6 +16,14 @@ function delay(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms))
 }
 
+async function waitFor(predicate: () => boolean, timeoutMs = 1_000): Promise<void> {
+  const deadline = Date.now() + timeoutMs
+  while (!predicate()) {
+    if (Date.now() > deadline) throw new Error("Timed out waiting for condition")
+    await delay(5)
+  }
+}
+
 const mapError = (): { code: string; message: string } => ({ code: "internal", message: "unexpected" })
 
 describe("createRefreshController", () => {
@@ -52,6 +60,36 @@ describe("createRefreshController", () => {
     controller.dispose()
   })
 
+  test("coalesces fresh requests made during an in-flight fresh refresh into one follow-up", async () => {
+    const calls: boolean[] = []
+    let release: (() => void) | undefined
+    const gate = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    const controller = createRefreshController({
+      request: async (fresh) => {
+        calls.push(fresh)
+        if (calls.length === 1) await gate
+        return { snapshot: SNAPSHOT }
+      },
+      mapError,
+      refreshIntervalMs: 60_000,
+      autoStart: false,
+    })
+
+    const first = controller.refresh(true)
+    const followUp = controller.refresh(true)
+    const sharedFollowUp = controller.refresh(true)
+    expect(calls).toEqual([true])
+    release?.()
+    await Promise.all([first, followUp, sharedFollowUp])
+
+    expect(calls).toEqual([true, true])
+    expect(controller.state.snapshot).toEqual(SNAPSHOT)
+    expect(controller.state.refreshing).toBe(false)
+    controller.dispose()
+  })
+
   test("retries transient startup errors while staying in the loading state", async () => {
     let attempts = 0
     const changes: RefreshState[] = []
@@ -74,8 +112,7 @@ describe("createRefreshController", () => {
     expect(controller.state.error).toBeNull()
     expect(controller.state.refreshing).toBe(false)
 
-    await delay(30)
-    expect(attempts).toBe(2)
+    await waitFor(() => attempts === 2 && controller.state.snapshot !== null)
     expect(controller.state.snapshot).toEqual(SNAPSHOT)
     expect(controller.state.loading).toBe(false)
     expect(controller.state.error).toBeNull()
@@ -98,7 +135,7 @@ describe("createRefreshController", () => {
     controller.scheduleRefresh(10)
     await controller.refresh(false)
     expect(calls).toBe(1)
-    await delay(40)
+    await waitFor(() => calls === 2)
     expect(calls).toBe(2)
     controller.dispose()
   })

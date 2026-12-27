@@ -249,6 +249,21 @@ describe("GUI RPC parsing", () => {
     })
   })
 
+  test("toGoUsage marks 100% usage as limited even when status is ok", () => {
+    const snapshot = parseSnapshot({
+      ...SNAPSHOT,
+      usage: {
+        ...SNAPSHOT.usage,
+        monthly: { status: "ok", percent: 100, resetsAt: "2027-01-16T07:59:00.000Z" },
+      },
+    })!
+    expect(toGoUsage(snapshot).monthly).toEqual({
+      percent: 100,
+      limited: true,
+      resetsAt: Date.parse("2027-01-16T07:59:00.000Z"),
+    })
+  })
+
   test("parseRpcFailure unwraps top-level RPC errors", () => {
     const failure = parseRpcFailure({
       status: 400,

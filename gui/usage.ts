@@ -88,7 +88,7 @@ function goUsageWindow(meter: Meter): GoUsageWindowModel {
   const resetsAt = Date.parse(meter.resetsAt)
   return {
     percent: usedPercent(meter.percent),
-    limited: meter.status !== "ok",
+    limited: meter.status !== "ok" || usedPercent(meter.percent) >= 100,
     resetsAt: Number.isFinite(resetsAt) ? resetsAt : 0,
   }
 }
