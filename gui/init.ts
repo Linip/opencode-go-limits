@@ -9,6 +9,7 @@ import {
   compactError,
   describeMeter,
   formatUpdatedAt,
+  isGoProvider,
   isTransientStartupError,
   normalizeGuiOptions,
   progressTone,
@@ -36,6 +37,7 @@ export default plugin.defineWindow((ctx) => {
   const Server = ctx.GetService("Server")
   const Servers = ctx.GetService("Servers")
   const Models = ctx.GetService("Models")
+  const Composer = ctx.GetService("Composer")
   const Dialog = ctx.GetService("Dialog")
   const options: GuiOptions = normalizeGuiOptions(ctx.options)
 
@@ -194,7 +196,7 @@ export default plugin.defineWindow((ctx) => {
     void refresh(true)
   }
 
-  // ---- Titlebar pill -------------------------------------------------------
+  // ---- Session header pill -------------------------------------------------
 
   function buildPill(view: View): UiNode {
     const now = Date.now()
@@ -205,9 +207,9 @@ export default plugin.defineWindow((ctx) => {
     const base = {
       key: "go-pill",
       align: "center" as const,
-      gap: 5,
-      h: 26,
-      px: 8,
+      gap: 6,
+      h: 28,
+      px: 6,
       radius: 6,
       hover: "surface-hover" as const,
       press: "surface-press" as const,
@@ -254,8 +256,11 @@ export default plugin.defineWindow((ctx) => {
     ])
   }
 
-  function renderPill(view: View): UiNode {
-    return view.Memo("go-titlebar", `${changed.Version()}:${clock.Version()}`, () => buildPill(view))!
+  function renderPill(view: View, props: SlotPropsMap["session.header"]): UiNode | null {
+    // Read the composer selection outside the memo so the host subscribes to model changes.
+    const model = Composer.Model()
+    if (props.active === false || !isGoProvider(model?.providerId)) return null
+    return view.Memo("go-session-header", `${changed.Version()}:${clock.Version()}`, () => buildPill(view))!
   }
 
   // ---- New-session draft strip ---------------------------------------------
@@ -542,8 +547,14 @@ export default plugin.defineWindow((ctx) => {
 
   // ---- Contributions and lifecycle -----------------------------------------
 
-  if (options.showTitlebar) {
-    ctx.AddSlot({ id: "titlebar-pill", at: "titlebar.end", render: (view) => renderPill(view) })
+  if (options.showSessionHeader) {
+    // Order 5 places the pill left of the built-in context usage trigger (order 10).
+    ctx.AddSlot({
+      id: "header-pill",
+      at: "session.header",
+      order: 5,
+      render: (view, props) => renderPill(view, props),
+    })
   }
   ctx.AddSlot({ id: "draft-limits", at: "new-session.composer.after", render: (view) => renderDraft(view) })
 

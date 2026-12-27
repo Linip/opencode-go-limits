@@ -64,7 +64,7 @@ export interface MeterView {
 
 export interface GuiOptions {
   readonly refreshIntervalMs: number
-  readonly showTitlebar: boolean
+  readonly showSessionHeader: boolean
   readonly showModelPicker: boolean
   readonly thresholds: MeterThresholds
   readonly integrationId: string

@@ -8,6 +8,7 @@ import {
   formatCountdownVerbose,
   formatResetLocal,
   formatUpdatedAt,
+  isGoProvider,
   meterTone,
   normalizeGuiOptions,
   normalizeThresholds,
@@ -38,7 +39,7 @@ describe("GUI options", () => {
   test("defaults", () => {
     expect(normalizeGuiOptions(undefined)).toEqual({
       refreshIntervalMs: 60_000,
-      showTitlebar: true,
+      showSessionHeader: true,
       showModelPicker: false,
       thresholds: DEFAULT_THRESHOLDS,
       integrationId: "opencode-go",
@@ -49,7 +50,7 @@ describe("GUI options", () => {
     expect(
       normalizeGuiOptions({
         refreshIntervalMs: 1_000_000,
-        showTitlebar: false,
+        showSessionHeader: false,
         showModelPicker: false,
         warningAt: 50,
         dangerAt: 80,
@@ -57,7 +58,7 @@ describe("GUI options", () => {
       }),
     ).toEqual({
       refreshIntervalMs: 600_000,
-      showTitlebar: false,
+      showSessionHeader: false,
       showModelPicker: false,
       thresholds: { warningAt: 50, dangerAt: 80 },
       integrationId: "my-go",
@@ -65,10 +66,12 @@ describe("GUI options", () => {
 
     expect(normalizeGuiOptions({ refreshIntervalMs: 5 }).refreshIntervalMs).toBe(10_000)
     expect(normalizeGuiOptions({ refreshIntervalMs: "fast" }).refreshIntervalMs).toBe(60_000)
-    expect(normalizeGuiOptions({ showSidebar: false, showTitlebar: null, showModelPicker: undefined })).toMatchObject({
-      showTitlebar: true,
+    expect(normalizeGuiOptions({ showSidebar: false, showSessionHeader: null, showModelPicker: undefined })).toMatchObject({
+      showSessionHeader: true,
       showModelPicker: false,
     })
+    expect(normalizeGuiOptions({ showTitlebar: false }).showSessionHeader).toBe(false)
+    expect(normalizeGuiOptions({ showTitlebar: null }).showSessionHeader).toBe(true)
     expect(normalizeGuiOptions({ showModelPicker: true }).showModelPicker).toBe(true)
     expect(normalizeGuiOptions({ warningAt: "x", dangerAt: Number.NaN }).thresholds).toEqual(DEFAULT_THRESHOLDS)
     expect(normalizeGuiOptions({ warningAt: 80, dangerAt: 60 }).thresholds).toEqual({ warningAt: 80, dangerAt: 80 })
@@ -117,7 +120,16 @@ describe("GUI formatting", () => {
     expect(progressTone("danger")).toBe("danger")
   })
 
-  test("describeMeter builds the view used by the dialog and titlebar pill", () => {
+  test("only the opencode-go provider shows the session header pill", () => {
+    expect(isGoProvider("opencode-go")).toBe(true)
+    expect(isGoProvider("opencode")).toBe(false)
+    expect(isGoProvider("anthropic")).toBe(false)
+    expect(isGoProvider("")).toBe(false)
+    expect(isGoProvider(null)).toBe(false)
+    expect(isGoProvider(undefined)).toBe(false)
+  })
+
+  test("describeMeter builds the view used by the dialog and session header pill", () => {
     const view = describeMeter(
       "weekly",
       { status: "rate-limited", percent: 72, resetsAt: "2026-12-30T07:59:00.000Z" },

@@ -12,6 +12,8 @@ export const METERS: readonly MeterDescriptor[] = [
   { key: "monthly", label: "Месячное окно", shortLabel: "Мес" },
 ]
 
+export const GO_PROVIDER_ID = "opencode-go"
+
 export const DEFAULT_THRESHOLDS: MeterThresholds = {
   warningAt: 70,
   dangerAt: 90,
@@ -197,6 +199,10 @@ export function compactError(code: string | undefined): string {
   }
 }
 
+export function isGoProvider(providerId: string | null | undefined): boolean {
+  return providerId === GO_PROVIDER_ID
+}
+
 export function sourceDescription(source: UsageSource): string {
   return source.kind === "env" ? `переменная окружения ${source.label}` : `подключение «${source.label}»`
 }
@@ -237,7 +243,8 @@ export function normalizeGuiOptions(input: unknown): GuiOptions {
       : DEFAULT_REFRESH_INTERVAL_MS
   return {
     refreshIntervalMs,
-    showTitlebar: raw.showTitlebar !== false,
+    // `showTitlebar` is the legacy name of the session-header pill option.
+    showSessionHeader: raw.showSessionHeader !== false && raw.showTitlebar !== false,
     showModelPicker: raw.showModelPicker === true,
     thresholds: normalizeThresholds(raw),
     integrationId:
