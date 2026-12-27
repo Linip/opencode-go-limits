@@ -1,0 +1,9 @@
+#:schema ../node_modules/@opencode/plugin/gui-experimental/plugin.schema.json
+id = "opencode-go-limits"
+name = "OpenCode Go Limits"
+version = "0.1.0"
+contract = "1.22"
+description = "Показывает лимиты подписки OpenCode Go в OpenCode Desktop"
+entry = "init.ts"
+capabilities = ["server-rpc"]
+license = "MIT"
