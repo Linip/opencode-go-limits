@@ -168,6 +168,35 @@ export function describeMeter(
   }
 }
 
+export function compactError(code: string | undefined): string {
+  switch (code) {
+    case "not_connected":
+      return "OpenCode Go не подключён — выполните /connect"
+    case "credential_unavailable":
+      return "Ключ OpenCode Go недоступен — выполните /connect"
+    case "unsupported_credential":
+      return "Нужен API-ключ OpenCode Go"
+    case "unauthorized":
+      return "Ключ OpenCode Go отклонён — выполните /connect"
+    case "forbidden":
+      return "Подписка OpenCode Go не активна"
+    case "timeout":
+      return "Сервис OpenCode Go не ответил вовремя"
+    case "network_error":
+      return "Нет связи с сервером OpenCode"
+    case "invalid_response":
+      return "OpenCode Go вернул некорректный ответ"
+    case "http_error":
+      return "Сервис OpenCode Go временно недоступен"
+    case "rpc_error":
+      return "Серверная часть плагина ещё не загрузилась"
+    case "aborted":
+      return "Обновление отменено"
+    default:
+      return "Не удалось загрузить лимиты OpenCode Go"
+  }
+}
+
 export function sourceDescription(source: UsageSource): string {
   return source.kind === "env" ? `переменная окружения ${source.label}` : `подключение «${source.label}»`
 }

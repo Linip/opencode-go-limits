@@ -6,6 +6,7 @@ import {
   METERS,
   STARTUP_RETRY_DELAYS_MS,
   USAGE_SETTLE_DELAY_MS,
+  compactError,
   describeMeter,
   formatUpdatedAt,
   isTransientStartupError,
@@ -257,6 +258,156 @@ export default plugin.defineWindow((ctx) => {
     return view.Memo("go-titlebar", `${changed.Version()}:${clock.Version()}`, () => buildPill(view))!
   }
 
+  // ---- New-session draft strip ---------------------------------------------
+
+  function draftResetLabel(item: MeterView): string {
+    if (item.countdownCompact === "сейчас") return "сброс вот-вот"
+    if (item.countdownCompact === "<1м") return "сброс <1м"
+    if (item.countdownCompact === "—") return "сброс —"
+    return `сброс через ${item.countdownCompact}`
+  }
+
+  function draftMeter(item: MeterView): UiNode {
+    return ui.col({ key: `go-draft-${item.key}`, grow: 1, shrink: true, minW: 150, gap: 4 }, [
+      ui.row({ w: "full", justify: "between", align: "center", gap: 6 }, [
+        ui.text(item.label, {
+          size: 12,
+          weight: "medium",
+          color: "text-base",
+          noWrap: true,
+          truncate: true,
+          shrink: true,
+        }),
+        ui.text(item.percentText, {
+          size: 12,
+          weight: "semibold",
+          color: toneToken(item.tone),
+          tabular: true,
+          noWrap: true,
+        }),
+      ]),
+      ui.progressBar({
+        value: item.percent,
+        max: 100,
+        tone: progressTone(item.tone),
+        height: 4,
+        label: `${item.label}: использовано ${item.percentText}${item.limited ? ", лимит исчерпан" : ""}`,
+      }),
+      ui.row({ w: "full", justify: "between", align: "center", gap: 6 }, [
+        ui.text(item.limited ? "лимит исчерпан" : `осталось ${item.remainingText}`, {
+          size: 11,
+          color: item.limited ? toneToken(item.tone) : "text-weak",
+          weight: item.limited ? "medium" : "regular",
+          noWrap: true,
+        }),
+        ui.text(draftResetLabel(item), {
+          size: 11,
+          color: "text-weaker",
+          tabular: true,
+          noWrap: true,
+        }),
+      ]),
+    ])
+  }
+
+  function buildDraft(view: View, now: number): UiNode {
+    const views = meterViews(now)
+    const anyLimited = views.some((item) => item.limited)
+    const alert = anyLimited || error !== null
+
+    const icon =
+      views.length === 0 && error
+        ? ui.icon("warning", { size: 14, tone: "warning" })
+        : views.length === 0
+          ? ui.icon("refresh", { size: 13, color: "text-weak", spin: true })
+          : alert
+            ? ui.icon("warning", { size: 14, tone: anyLimited ? "danger" : "warning" })
+            : ui.icon(TITLEBAR_ICON, { size: 14, color: "text-weak" })
+
+    const subtitle =
+      views.length === 0
+        ? null
+        : ui.text(
+            refreshing
+              ? "обновление…"
+              : error
+                ? "данные устарели"
+                : `обновлено в ${formatUpdatedAt(snapshot!.fetchedAt)}`,
+            {
+              size: 11,
+              color: error ? "status-warning" : "text-weaker",
+              tabular: !error && !refreshing,
+              noWrap: true,
+            },
+          )
+
+    const brand = ui.row({ key: "go-draft-brand", gap: 6, align: "center", shrink: false }, [
+      icon,
+      ui.col({ gap: 0 }, [
+        ui.text("OpenCode Go", { size: 12, weight: "semibold", color: "text-weak", noWrap: true }),
+        subtitle,
+      ]),
+    ])
+
+    const body: UiNode[] =
+      views.length > 0
+        ? [
+            brand,
+            ui.divider({ key: "go-draft-divider", vertical: true, color: "border-weak", h: 40 }),
+            ui.row({ key: "go-draft-meters", grow: 1, wrap: true, align: "start", gap: 14 }, views.map(draftMeter)),
+          ]
+        : [
+            brand,
+            ui.text(
+              error ? compactError(error.code) : "Загрузка лимитов OpenCode Go…",
+              {
+                key: "go-draft-status",
+                size: 12,
+                color: error ? "status-warning" : "text-weak",
+                wrap: true,
+                grow: 1,
+                shrink: true,
+              },
+            ),
+          ]
+
+    const label =
+      views.length > 0
+        ? `OpenCode Go: 5ч ${views[0]!.percentText}, неделя ${views[1]!.percentText}, месяц ${views[2]!.percentText}. Открыть лимиты`
+        : "OpenCode Go: открыть лимиты"
+
+    return ui.frame(
+      {
+        key: "go-draft-card",
+        w: "full",
+        direction: "row",
+        align: "center",
+        gap: 12,
+        px: 12,
+        py: 10,
+        fill: "surface-1",
+        border: "border-weak",
+        borderWidth: 1,
+        radius: 10,
+        hover: "surface-hover",
+        press: "surface-press",
+        cursor: "pointer",
+        role: "button",
+        label,
+        onPress: view.Handler(() => {
+          openLimits()
+        }),
+      },
+      body,
+    )
+  }
+
+  function renderDraft(view: View): UiNode {
+    return view.Memo("go-draft", `${changed.Version()}:${clock.Version()}`, () =>
+      ui.col({ w: "full" }, [buildDraft(view, Date.now())]),
+    )!
+  }
+
   // ---- Detailed dialog -----------------------------------------------------
 
   function dialogMeter(view: MeterView): UiNode {
@@ -394,6 +545,7 @@ export default plugin.defineWindow((ctx) => {
   if (options.showTitlebar) {
     ctx.AddSlot({ id: "titlebar-pill", at: "titlebar.end", render: (view) => renderPill(view) })
   }
+  ctx.AddSlot({ id: "draft-limits", at: "new-session.composer.after", render: (view) => renderDraft(view) })
 
   ctx.AddDialog({
     id: DIALOG_ID,

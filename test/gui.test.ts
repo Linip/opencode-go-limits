@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test"
 import {
   DEFAULT_THRESHOLDS,
   METERS,
+  compactError,
   describeMeter,
   formatCountdownCompact,
   formatCountdownVerbose,
@@ -141,7 +142,11 @@ describe("GUI formatting", () => {
     expect(METERS.map((meter) => meter.key)).toEqual(["rolling", "weekly", "monthly"])
   })
 
-  test("source descriptions", () => {
+  test("short draft-strip error labels and source descriptions", () => {
+    expect(compactError("not_connected")).toContain("/connect")
+    expect(compactError("forbidden")).toBe("Подписка OpenCode Go не активна")
+    expect(compactError("rpc_error")).toBe("Серверная часть плагина ещё не загрузилась")
+    expect(compactError("unknown")).toBe("Не удалось загрузить лимиты OpenCode Go")
     expect(sourceDescription({ kind: "connection", label: "OpenCode Go" })).toBe("подключение «OpenCode Go»")
     expect(sourceDescription({ kind: "env", label: "OPENCODE_API_KEY" })).toBe("переменная окружения OPENCODE_API_KEY")
   })
