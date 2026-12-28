@@ -221,7 +221,7 @@ export default plugin.defineWindow((ctx) => {
           truncate: true,
           shrink: true,
         }),
-        ui.text(item.percentText, {
+        ui.text(item.remainingText, {
           size: 12,
           weight: "semibold",
           color: toneToken(item.tone),
@@ -230,19 +230,21 @@ export default plugin.defineWindow((ctx) => {
         }),
       ]),
       ui.progressBar({
-        value: item.percent,
+        value: item.remaining,
         max: 100,
         tone: progressTone(item.tone),
         height: 4,
-        label: `${item.label}: использовано ${item.percentText}${item.limited ? ", лимит исчерпан" : ""}`,
+        label: `${item.label}: осталось ${item.remainingText}${item.limited ? ", лимит исчерпан" : ""}`,
       }),
-      ui.row({ w: "full", justify: "between", align: "center", gap: 6 }, [
-        ui.text(item.limited ? "лимит исчерпан" : `осталось ${item.remainingText}`, {
-          size: 11,
-          color: item.limited ? toneToken(item.tone) : "text-weak",
-          weight: item.limited ? "medium" : "regular",
-          noWrap: true,
-        }),
+      ui.row({ w: "full", justify: item.limited ? "between" : "end", align: "center", gap: 6 }, [
+        item.limited
+          ? ui.text("лимит исчерпан", {
+              size: 11,
+              color: toneToken(item.tone),
+              weight: "medium",
+              noWrap: true,
+            })
+          : null,
         ui.text(draftResetLabel(item.msLeft), {
           size: 11,
           color: "text-weaker",
@@ -319,7 +321,7 @@ export default plugin.defineWindow((ctx) => {
     const monthly = meterViewByKey(views, "monthly")
     const label =
       rolling && weekly && monthly
-        ? `OpenCode Go: 5ч ${rolling.percentText}, неделя ${weekly.percentText}, месяц ${monthly.percentText}. Открыть лимиты`
+        ? `OpenCode Go: осталось 5ч ${rolling.remainingText}, неделя ${weekly.remainingText}, месяц ${monthly.remainingText}. Открыть лимиты`
         : "OpenCode Go: открыть лимиты"
 
     return ui.frame(
